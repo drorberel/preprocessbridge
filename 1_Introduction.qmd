@@ -1,0 +1,189 @@
+---
+title: "Side-by-Side ML Pipeline: mlr3 vs. tidymodels"
+format:
+  html:
+    toc: true
+    embed-resources: true
+    code-fold: false
+    df-print: paged
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+## The Two Frameworks
+
+**`mlr3`** is an object-oriented machine learning framework for R, built on R6 classes and `data.table`. It is organized around tasks, learners, resamplings, and measures as objects that hold their own state. Pre-processing and models can be chained into graphs with `mlr3pipelines`, and a single graph can be trained, resampled, and benchmarked as one learner.
+
+**`tidymodels`** is a collection of packages that follow tidyverse conventions: functions take data frames and return new objects, and steps are combined with the native pipe. `recipes` handles pre-processing, `parsnip` provides a unified model interface, `workflows` bundles the recipe and model, and `rsample`, `yardstick`, and `tune` cover resampling, metrics, and tuning.
+
+## Architectural comparison
+
+Both **`mlr3`** and **`tidymodels`** implement the standard machine learning lifecycle, but they map each stage to different software paradigms: **`mlr3`** uses stateful **R6 object-oriented programming** backed by `data.table`, whereas **`tidymodels`** uses immutable, functional **S3 pipes** backed by `tibble` and `dplyr`.
+
+| Pipeline Stage | `mlr3` (R6 OOP / `data.table`) | `tidymodels` (Functional S3 / Tidyverse) | Architectural Difference |
+| :--- | :--- | :--- | :--- |
+| **Data & Task Definition** | `TaskClassif` / `TaskRegr` (`as_task_*()`) | Raw `data.frame` / `tibble` + `rsample` split | `mlr3` binds data, target, and column roles into a single object upfront; `tidymodels` keeps data separate until recipe/workflow execution. |
+| **1. Pre-process** | `PipeOp` + `Graph` (`mlr3pipelines`) | `recipe()` + `step_*()` (`recipes`) | `mlr3` builds directed acyclic graphs (DAGs) of operators (`%>>%`) that can include models and ensembles inside the graph; `tidymodels` focuses strictly on tabular feature transformations. |
+| **2. Train** | `Learner` (`lrn()`) + `$train(task, row_ids)` or `GraphLearner` | `parsnip` model spec + `workflow()` + `fit()` | `mlr3` mutates the learner object in place to store `$model`; `tidymodels` returns a new fitted `workflow` object. |
+| **3. Test / Resample** | `Resampling` (`rsmp()`) + `resample()` or `benchmark()` | `rsample` (`vfold_cv()`, etc.) + `fit_resamples()` / `tune_grid()` | `mlr3`'s `benchmark()` natively runs a Cartesian grid of multiple tasks, learners, and resampling strategies in one call; `tidymodels` uses `workflow_set()` + `workflow_map()`. |
+| **4. Performance** | `Measure` (`msr()`) + `rr$score()` / `rr$aggregate()` | `yardstick` (`metric_set()`, `collect_metrics()`) | `mlr3` encapsulates metrics as R6 objects with properties (e.g., whether probabilities are required); `tidymodels` evaluates tidy data frames of truth vs. estimate columns. |
+| **5. Predict** | `learner$predict(task, row_ids)` / `$predict_newdata()` -> `Prediction` object | `predict(fitted_wf, new_data)` -> `tibble` | `mlr3` returns a structured `Prediction` R6 object holding truth, response, and probabilities together; `tidymodels` returns a plain `tibble` with `.pred*` columns. |
+
+## Machine Learning procedures used
+
+Both frameworks run the same three pre-processing steps before the model sees the data, followed by the same learner.
+
+### Pre-Processing
+**One-hot encoding** turns each categorical predictor into a set of 0/1 indicator columns, one per level, so that the random forest receives only numeric inputs. In this dataset, `island` and `sex` are the categorical predictors. One-hot encoding keeps every level as its own column instead of picking a reference level, which is what `po("encode", method = "one-hot")` and `step_dummy(one_hot = TRUE)` both do.
+
+**Zero-variance removal** drops any column that takes only one value in the training data. Such a column carries no information for splitting and can only add noise. In mlr3 this is `po("removeconstants")`, and in tidymodels it is `step_zv()`. The filter is estimated on the training rows, so a column that is constant there is removed from the test rows as well.
+
+**Normalization** centers each numeric predictor at zero and scales it to unit standard deviation. Random forests split on thresholds and are not sensitive to scale, so this step does not change the tree structure. It is included here so that both frameworks apply identical transformations, and so that the pipeline would also suit scale-sensitive models. In mlr3 this is `po("scale")`, and in tidymodels it is `step_normalize()`. Like the other steps, the means and standard deviations are learned from the training rows only.
+
+### Learner / Model:
+**Random forest** is an ensemble of decision trees, each grown on a bootstrap sample of the training rows and considering a random subset of predictors at each split. Predictions are averaged across trees, which gives class probabilities as well as class labels. Here we use 300 trees with the `ranger` engine in both frameworks, and set `seed = 42` so the forests are reproducible.
+
+## Shared Setup & Dataset
+
+To make the comparison concrete, we predict whether a penguin is **Adelie** vs. non-Adelie using a `ranger` random forest, 5-fold stratified cross-validation on the training split, ROC AUC + accuracy, and a final holdout evaluation.
+
+```{r}
+library(dplyr)
+library(palmerpenguins)
+
+set.seed(42)
+
+penguins_bin <- penguins |>
+  filter(!is.na(sex), !is.na(bill_length_mm), !is.na(flipper_length_mm)) |>
+  mutate(
+    is_adelie = factor(if_else(species == "Adelie", "yes", "no"), levels = c("yes", "no")),
+    island = factor(island),
+    sex = factor(sex)
+  ) |>
+  select(is_adelie, island, sex, bill_length_mm, bill_depth_mm, flipper_length_mm, body_mass_g)
+```
+
+
+# mlr3
+```{r}
+library(mlr3)
+library(mlr3learners)
+library(mlr3pipelines)
+
+set.seed(42)
+
+# Task definition & stratified train/test split
+task <- TaskClassif$new(id = "penguins_adelie", backend = penguins_bin, target = "is_adelie", positive = "yes")
+task$set_col_roles("is_adelie", add_to = "stratum")
+split <- partition(task, ratio = 0.8)
+
+# 1. Pre-process (DAG) + 2. Train (wrapped as GraphLearner)
+graph <- po("encode", method = "one-hot") %>>%
+  po("removeconstants") %>>%
+  po("scale") %>>%
+  lrn("classif.ranger", predict_type = "prob", num.trees = 300, seed = 42)
+
+glrn <- as_learner(graph)
+glrn$id <- "ranger_graph"
+
+# 3. Test / Resample (5-fold CV on training rows)
+task_train <- task$clone()$filter(split$train)
+cv5 <- rsmp("cv", folds = 5)
+cv5$instantiate(task_train)
+
+rr <- resample(task = task_train, learner = glrn, resampling = cv5, store_models = FALSE)
+
+# 4. Performance (CV metrics)
+measures <- msrs(c("classif.auc", "classif.acc"))
+cv_metrics_mlr3 <- rr$aggregate(measures)
+print(cv_metrics_mlr3)
+
+# Fit full training split & 5. Predict on holdout test set
+glrn$train(task_train)
+pred_test_mlr3 <- glrn$predict(task, row_ids = split$test)
+test_metrics_mlr3 <- pred_test_mlr3$score(measures)
+print(test_metrics_mlr3)
+
+```
+
+
+# tidymodels
+```{r}
+library(tidymodels)
+
+set.seed(42)
+
+# Use the same train/test rows as the mlr3 split & 5-fold stratified CV on training set
+train_tbl <- penguins_bin[split$train, ]
+test_tbl  <- penguins_bin[split$test, ]
+folds_tm  <- vfold_cv(train_tbl, v = 5, strata = is_adelie)
+
+# 1. Pre-process (recipe) + 2. Train (parsnip + workflow)
+rec_tm <- recipe(is_adelie ~ ., data = train_tbl) |>
+  step_dummy(all_nominal_predictors(), one_hot = TRUE) |>
+  step_zv(all_predictors()) |>
+  step_normalize(all_numeric_predictors())
+
+spec_tm <- rand_forest(trees = 300) |>
+  set_engine("ranger", seed = 42) |>
+  set_mode("classification")
+
+wf_tm <- workflow() |>
+  add_recipe(rec_tm) |>
+  add_model(spec_tm)
+
+# 3. Test / Resample + 4. Performance (CV metrics)
+metrics_tm <- metric_set(roc_auc, accuracy)
+cv_res_tm <- fit_resamples(
+  wf_tm,
+  resamples = folds_tm,
+  metrics = metrics_tm,
+  control = control_resamples(save_pred = TRUE)
+)
+cv_metrics_tm <- collect_metrics(cv_res_tm)
+print(cv_metrics_tm)
+
+# Fit full training split & 5. Predict on holdout test set
+fit_tm <- fit(wf_tm, data = train_tbl)
+
+preds_test_tm <- test_tbl |>
+  select(is_adelie) |>
+  bind_cols(
+    predict(fit_tm, new_data = test_tbl, type = "prob"),
+    predict(fit_tm, new_data = test_tbl, type = "class")
+  )
+
+test_metrics_tm <- metrics_tm(
+  preds_test_tm,
+  truth = is_adelie,
+  estimate = .pred_class,
+  .pred_yes
+)
+print(test_metrics_tm)
+```
+
+
+
+
+# Side-by-Side Comparison Summary
+```{r}
+summary_tbl <- tibble(
+  framework = c("mlr3", "tidymodels"),
+  cv_auc = c(
+    unname(cv_metrics_mlr3["classif.auc"]),
+    cv_metrics_tm |> filter(.metric == "roc_auc") |> pull(mean)
+  ),
+  test_auc = c(
+    unname(test_metrics_mlr3["classif.auc"]),
+    test_metrics_tm |> filter(.metric == "roc_auc") |> pull(.estimate)
+  ),
+  test_acc = c(
+    unname(test_metrics_mlr3["classif.acc"]),
+    test_metrics_tm |> filter(.metric == "accuracy") |> pull(.estimate)
+  )
+)
+
+knitr::kable(summary_tbl, digits = 3)
+```
