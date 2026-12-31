@@ -3,6 +3,7 @@ title: "Wrapping recipes Steps as mlr3pipelines PipeOps"
 format:
   html:
     toc: true
+    include-after-body: _toc-logo.html
     embed-resources: true
     code-fold: false
     df-print: paged

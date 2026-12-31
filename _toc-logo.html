@@ -1,0 +1,12 @@
+<!-- Puts the project logo above the table of contents. Included by both .qmd files. -->
+<img id="toc-logo" src="man/figures/logo_hexes.png" alt="preprocessbridge logo" style="display: none; width: 150px; margin: 0 auto 1rem;">
+<script>
+  (function () {
+    const logo = document.getElementById("toc-logo");
+    const sidebar = document.getElementById("quarto-margin-sidebar");
+    if (logo && sidebar) {
+      sidebar.prepend(logo);
+      logo.style.display = "block";
+    }
+  })();
+</script>
