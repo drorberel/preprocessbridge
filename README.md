@@ -1,4 +1,4 @@
-# tidymodules2mlr3
+# preprocessbridge <img src="man/figures/logo_hexes.png" align="right" height="200" alt="preprocessbridge logo" />
 
 This project compares two R machine learning ecosystems, **mlr3** and **tidymodels**, using the same task: classifying penguins from the `palmerpenguins` data as Adelie or non-Adelie with a `ranger` random forest.
 
@@ -12,10 +12,10 @@ The strength of each framework is its composable, chained pre-processing: mlr3 b
 Build the same pipeline in both frameworks as a baseline, then check that a `recipes` step wrapped as a `PipeOp` behaves like its native counterpart and fits only on training rows.
 
 ## Scope
-- [1_Introduction.html](https://drorberel.github.io/tidymodules2mlr3/1_Introduction.html)
+- [1_Introduction.html](https://drorberel.github.io/preprocessbridge/1_Introduction.html)
 A side-by-side pipeline in mlr3 and tidymodels, with the same one-hot encoding, zero-variance removal, normalization, and random forest, followed by a summary table.
 
-- [2_POC_simple_utility_functions.html](https://drorberel.github.io/tidymodules2mlr3/2_POC_simple_utility_functions.html)
+- [2_POC_simple_utility_functions.html](https://drorberel.github.io/preprocessbridge/2_POC_simple_utility_functions.html)
 A proof of concept that wraps `recipes::step_*()` functions as `mlr3pipelines` `PipeOp`s, so they can be chained with native mlr3 operators in a `GraphLearner`.
 
 Both documents use the same train/test split and 5-fold stratified cross-validation on the training rows. Rendered output is in the matching `.html` files.
