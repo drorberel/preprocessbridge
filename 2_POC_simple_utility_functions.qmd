@@ -264,7 +264,7 @@ print(metrics_wf)
 
 `step_pipeop()` has the same limit in reverse: the PipeOp must return one row per input row. PipeOps that need a classification target get it during `prep()`. At `bake()` time, if the outcome is missing from the new data, the PipeOp runs on an unsupervised task, so it must not need the target at predict time.
 
-## 4. Comparing the two directions
+# 4. Comparing the two directions
 
 The table below puts the holdout metrics from the two directions side by side. Both use the same split, the same one-hot encoding, zero-variance filter, normalization and 300-tree ranger forest with seed 42. The difference column is the tidymodels value minus the mlr3 value.
 
@@ -282,7 +282,7 @@ comparison_tbl |>
   knitr::kable(digits = 3)
 ```
 
-## 5. Discussion: possible causes of discrepancies between frameworks
+# 5. Discussion: possible causes of discrepancies between frameworks
 
 When two frameworks are set up to do the same work and still give different results, the cause is usually one of the points below. Each can be checked on its own, and they are listed roughly in the order to check them.
 

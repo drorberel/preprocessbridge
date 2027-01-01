@@ -3496,9 +3496,9 @@ window.onload = function() {
   <li><a href="#tidymodels-mlr3-pipeop-as-a-tidymodels-recipe-step" id="toc-tidymodels-mlr3-pipeop-as-a-tidymodels-recipe-step" class="nav-link" data-scroll-target="#tidymodels-mlr3-pipeop-as-a-tidymodels-recipe-step">3. tidymodels: {mlr3} PipeOp as a {tidymodels} recipe step</a>
   <ul class="collapse">
   <li><a href="#notes" id="toc-notes" class="nav-link" data-scroll-target="#notes">Notes</a></li>
+  </ul></li>
   <li><a href="#comparing-the-two-directions" id="toc-comparing-the-two-directions" class="nav-link" data-scroll-target="#comparing-the-two-directions">4. Comparing the two directions</a></li>
   <li><a href="#discussion-possible-causes-of-discrepancies-between-frameworks" id="toc-discussion-possible-causes-of-discrepancies-between-frameworks" class="nav-link" data-scroll-target="#discussion-possible-causes-of-discrepancies-between-frameworks">5. Discussion: possible causes of discrepancies between frameworks</a></li>
-  </ul></li>
   </ul>
 </nav>
 </div>
@@ -3790,8 +3790,9 @@ window.onload = function() {
 <p><code>po_recipe_step()</code> works for any <code>step_*()</code> function that takes a recipe as its first argument, because the wrapper only calls <code>recipe</code>, <code>prep</code> and <code>bake</code> on it. Steps that change the number of rows, such as <code>step_filter()</code> or <code>step_sample()</code>, would break the one-to-one match between the training task and its target column, so they should not be used this way.</p>
 <p><code>step_pipeop()</code> has the same limit in reverse: the PipeOp must return one row per input row. PipeOps that need a classification target get it during <code>prep()</code>. At <code>bake()</code> time, if the outcome is missing from the new data, the PipeOp runs on an unsupervised task, so it must not need the target at predict time.</p>
 </section>
-<section id="comparing-the-two-directions" class="level2">
-<h2 class="anchored" data-anchor-id="comparing-the-two-directions">4. Comparing the two directions</h2>
+</section>
+<section id="comparing-the-two-directions" class="level1">
+<h1>4. Comparing the two directions</h1>
 <p>The table below puts the holdout metrics from the two directions side by side. Both use the same split, the same one-hot encoding, zero-variance filter, normalization and 300-tree ranger forest with seed 42. The difference column is the tidymodels value minus the mlr3 value.</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>comparison_tbl <span class="ot">&lt;-</span> <span class="fu">tibble</span>(</span>
@@ -3835,8 +3836,8 @@ window.onload = function() {
 </div>
 </div>
 </section>
-<section id="discussion-possible-causes-of-discrepancies-between-frameworks" class="level2">
-<h2 class="anchored" data-anchor-id="discussion-possible-causes-of-discrepancies-between-frameworks">5. Discussion: possible causes of discrepancies between frameworks</h2>
+<section id="discussion-possible-causes-of-discrepancies-between-frameworks" class="level1">
+<h1>5. Discussion: possible causes of discrepancies between frameworks</h1>
 <p>When two frameworks are set up to do the same work and still give different results, the cause is usually one of the points below. Each can be checked on its own, and they are listed roughly in the order to check them.</p>
 <p><strong>Pre-processing inputs.</strong> The model only sees the transformed data, so the first check is that both pipelines produce the same columns, in the same order, with the same values. Column order matters for tree models because splits depend on position. Custom or wrapped steps are a common source of problems, especially if they do not declare the roles of the columns they create, because later steps may silently skip those columns. In this file, the wrapped one-hot columns were skipped by the normalization step for this reason.</p>
 <p><strong>Algorithm of each step.</strong> Steps with the same name can still use different rules. Zero-variance filters differ in their thresholds for what counts as constant, and scaling functions can differ in how they handle edge cases or the degrees-of-freedom convention. These differences rarely matter on clean data but can change results on other datasets.</p>
@@ -3845,7 +3846,6 @@ window.onload = function() {
 <p><strong>Metric definitions.</strong> Metrics with the same name can differ in how they handle ties in predicted probabilities, which class is treated as positive, or how results are averaged across folds. Confirm that both frameworks use the same positive class and the same formula.</p>
 <p><strong>Hyperparameters and defaults.</strong> Defaults such as the number of candidate variables per split, minimum node size, or sampling with or without replacement can differ between wrappers for the same underlying engine. Set every hyperparameter explicitly so that neither side relies on its defaults.</p>
 <p>For a fair comparison, check intermediate outputs first (the columns, their order, and their values in the transformed data), then the model inputs, and only then the final predictions and metrics. Once the inputs agree, any remaining difference is more likely to come from the model itself.</p>
-</section>
 </section>
 
 </main>
